@@ -5,7 +5,7 @@ import { services } from '@/content/services';
 import { posts } from '@/content/posts';
 import { siteConfig } from '@/content/site';
 import { defaultArabic } from '@/lib/i18n';
-import { getTextOverrides } from '@/lib/text-overrides';
+import { getTextOverrides, type TextOverrides } from '@/lib/text-overrides';
 
 /**
  * Everything the text editor (/admin/texts) can change, grouped by where it
@@ -117,9 +117,9 @@ function buildGroupIndex() {
 export const idFor = (source: string) => createHash('sha1').update(source).digest('base64url').slice(0, 16);
 
 /** All editable texts with their current values. */
-export function getTextEntries(): TextEntry[] {
+export async function getTextEntries(): Promise<TextEntry[]> {
   groupOf ??= buildGroupIndex();
-  const o = getTextOverrides();
+  const o = await getTextOverrides();
   const entries: TextEntry[] = [];
 
   for (const { text, file } of catalog as Array<{ text: string; file?: string }>) {
@@ -136,7 +136,7 @@ export function getTextEntries(): TextEntry[] {
   return entries;
 }
 
-function entry(source: string, group: string, html: boolean, defaultAr: string, o: ReturnType<typeof getTextOverrides>): TextEntry {
+function entry(source: string, group: string, html: boolean, defaultAr: string, o: TextOverrides): TextEntry {
   return {
     id: idFor(source),
     source,

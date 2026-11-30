@@ -10,7 +10,6 @@ import { insightsSection } from '@/content/company';
 import { siteConfig } from '@/content/site';
 import { formatDate, truncate } from '@/lib/utils';
 import type { Translate } from '@/lib/i18n';
-import { getTextOverrides } from '@/lib/text-overrides';
 
 /**
  * Whether the post has a real featured image. On staging, a post whose only
@@ -24,10 +23,10 @@ export const hasFeaturedImage = (post: Post) => !/<img\b/i.test(post.body);
  * Title/excerpt/body in the current locale, falling back to English. Edits
  * from the dashboard are keyed by the English field, like every other text.
  */
-export function localized(post: Post, locale: string) {
-  const o = getTextOverrides();
+export function localized(post: Post, t: Translate) {
+  const o = t.overrides;
   const pick = (en: string, arabic: string) =>
-    locale === 'ar' ? (o.ar[en] ?? (arabic || o.en[en] || en)) : (o.en[en] ?? en);
+    t.locale === 'ar' ? (o.ar[en] ?? (arabic || o.en[en] || en)) : (o.en[en] ?? en);
   return {
     title: pick(post.title, post.titleAr),
     excerpt: pick(post.excerpt, post.excerptAr),
@@ -95,7 +94,7 @@ export function HomeInsights({ t, locale }: { t: Translate; locale: string }) {
 }
 
 function HorizontalPostCard({ t, locale, post }: { t: Translate; locale: string; post: Post }) {
-  const l = localized(post, locale);
+  const l = localized(post, t);
   return (
     <MagneticArea as="article" className="group grid gap-5 rounded-[20px] bg-white p-2 sm:grid-cols-[42%_1fr] sm:pe-5">
       <Reveal animation="fadeInRight2" className="relative aspect-[16/11] overflow-hidden rounded-[14px] bg-paper sm:aspect-auto sm:min-h-[230px]">
@@ -132,7 +131,7 @@ function HorizontalPostCard({ t, locale, post }: { t: Translate; locale: string;
  * 18px excerpt; bold brand "Read More »".
  */
 export function BlogListCard({ t, locale, post }: { t: Translate; locale: string; post: Post }) {
-  const l = localized(post, locale);
+  const l = localized(post, t);
   return (
     <article className="group rounded-[15px] bg-[#f6f6f6] p-5">
       {hasFeaturedImage(post) ? (
@@ -212,7 +211,7 @@ export function BlogSidebar({ t, locale, exclude }: { t: Translate; locale: stri
       <Widget title={t('Recent Posts')}>
         <ul className="space-y-[30px]">
           {recent.map((p) => {
-            const l = localized(p, locale);
+            const l = localized(p, t);
             return (
               <li key={p.slug}>
                 {hasFeaturedImage(p) ? (

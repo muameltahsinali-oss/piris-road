@@ -11,8 +11,8 @@ import { getTranslate } from '@/lib/i18n';
  * the large white logo, and a bottom bar with the copyright line and the
  * "Developed By Manarah Solutions" credit.
  */
-export function Footer({ locale }: { locale: string }) {
-  const t = getTranslate(locale);
+export async function Footer({ locale }: { locale: string }) {
+  const t = await getTranslate(locale);
   const labels: Record<string, string> = {
     aboutUs: t('About us'),
     services: t('Services'),

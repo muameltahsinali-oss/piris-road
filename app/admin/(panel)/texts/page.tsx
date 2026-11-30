@@ -18,7 +18,7 @@ const FILTERS = [
 
 export default async function TextsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const { group: groupParam, q = '', filter = '', page } = await searchParams;
-  const entries = getTextEntries();
+  const entries = await getTextEntries();
   const groups = getTextGroups(entries);
   const needle = q.trim().toLowerCase();
   const group = needle ? '' : groups.some((g) => g.key === groupParam) ? groupParam! : groups[0]?.key ?? '';

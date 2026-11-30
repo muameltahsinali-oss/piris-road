@@ -9,8 +9,8 @@ import { services } from '@/content/services';
  * Nav structure comes from the site's active menu ("My Menu", wp term 63) —
  * see RECOVERY_REPORT.md §2.
  */
-export function Header({ locale }: { locale: string }) {
-  const t = getTranslate(locale);
+export async function Header({ locale }: { locale: string }) {
+  const t = await getTranslate(locale);
 
   const nav: NavItem[] = [
     { label: t('Home'), href: '/' },

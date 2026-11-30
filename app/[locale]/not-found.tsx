@@ -13,7 +13,7 @@ import { getTranslate } from '@/lib/i18n';
  */
 export default async function NotFound() {
   const locale = await getLocale();
-  const t = getTranslate(locale);
+  const t = await getTranslate(locale);
 
   return (
     <Container className="pb-24 pt-40 text-center sm:pb-32 sm:pt-48">

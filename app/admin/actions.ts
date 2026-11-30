@@ -58,7 +58,7 @@ export async function login(form: FormData) {
   const h = await headers();
   const ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'unknown';
   // 10 attempts per 15 minutes per IP.
-  if (rateLimited(`admin-login:${ip}`, 10, 15 * 60 * 1000)) redirect('/admin/login?error=rate');
+  if (await rateLimited(`admin-login:${ip}`, 10, 15 * 60 * 1000)) redirect('/admin/login?error=rate');
   if (!checkPassword(String(form.get('password') ?? ''))) redirect('/admin/login?error=1');
 
   (await cookies()).set(SESSION_COOKIE, createSessionToken(), {
@@ -170,7 +170,7 @@ export async function bulkAction(form: FormData) {
 
 async function textEntry(form: FormData) {
   await requireAdmin();
-  const entry = getTextEntries().find((e) => e.id === str(form, 'id'));
+  const entry = (await getTextEntries()).find((e) => e.id === str(form, 'id'));
   if (!entry) throw new Error('Unknown text');
   return entry;
 }

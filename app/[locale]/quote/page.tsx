@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 export default async function QuotePage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const t = getTranslate(locale);
+  const t = await getTranslate(locale);
 
   const labels = {
     shippingInformation: t('Shipping Information'),

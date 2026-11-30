@@ -1,6 +1,6 @@
 import dictionary from '@/content/ar-dictionary.json';
 import type { Locale } from '@/i18n/routing';
-import { captureSource, getTextOverrides } from '@/lib/text-overrides';
+import { captureSource, getTextOverrides, type TextOverrides } from '@/lib/text-overrides';
 
 /**
  * Translation via recovered TranslatePress data.
@@ -17,20 +17,26 @@ import { captureSource, getTextOverrides } from '@/lib/text-overrides';
  */
 const ar = dictionary as Record<string, string>;
 
-export type Translate = (source: string) => string;
+/**
+ * Looks a source string up in the current language. It also carries the
+ * locale and the loaded overrides, for content localised field by field
+ * (blog posts, see `localized` in components/blocks/PostGrid.tsx).
+ */
+export type Translate = ((source: string) => string) & { locale: string; overrides: TextOverrides };
 
-export function getTranslate(locale: Locale | string): Translate {
-  const overrides = getTextOverrides();
-  if (locale !== 'ar') {
-    return (s) => {
-      captureSource(s);
-      return overrides.en[s] ?? s;
-    };
-  }
-  return (s) => {
-    captureSource(s);
-    return overrides.ar[s] ?? ar[s] ?? ar[s.trim()] ?? s;
-  };
+export async function getTranslate(locale: Locale | string): Promise<Translate> {
+  const overrides = await getTextOverrides();
+  const lookup =
+    locale === 'ar'
+      ? (s: string) => {
+          captureSource(s);
+          return overrides.ar[s] ?? ar[s] ?? ar[s.trim()] ?? s;
+        }
+      : (s: string) => {
+          captureSource(s);
+          return overrides.en[s] ?? s;
+        };
+  return Object.assign(lookup, { locale, overrides });
 }
 
 /** The built-in Arabic for a source string (dictionary only, no overrides). */

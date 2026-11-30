@@ -38,7 +38,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function ServiceDetailPage({ params }: { params: Promise<{ locale: string; slug: string }> }) {
   const { locale, slug } = await params;
   setRequestLocale(locale);
-  const t = getTranslate(locale);
+  const t = await getTranslate(locale);
 
   const service = getService(slug);
   if (!service) notFound();

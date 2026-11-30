@@ -4,7 +4,6 @@ import { notFound } from 'next/navigation';
 import { setRequestLocale } from 'next-intl/server';
 import { routing } from '@/i18n/routing';
 import { getTranslate } from '@/lib/i18n';
-import { getTextOverrides } from '@/lib/text-overrides';
 import { truncate } from '@/lib/utils';
 import { posts, getPost } from '@/content/posts';
 import { Container } from '@/components/ui/Section';
@@ -19,7 +18,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug, locale } = await params;
   const post = getPost(slug);
   if (!post) return {};
-  const l = localized(post, locale);
+  const l = localized(post, await getTranslate(locale));
   return {
     title: l.title,
     description: truncate(l.excerpt, 160),
@@ -37,12 +36,12 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 export default async function BlogPostPage({ params }: { params: Promise<{ locale: string; slug: string }> }) {
   const { locale, slug } = await params;
   setRequestLocale(locale);
-  const t = getTranslate(locale);
+  const t = await getTranslate(locale);
 
   const post = getPost(slug);
   if (!post) notFound();
-  const l = localized(post, locale);
-  const bodyIsArabic = locale === 'ar' && Boolean(post.bodyAr || getTextOverrides().ar[post.body]);
+  const l = localized(post, t);
+  const bodyIsArabic = locale === 'ar' && Boolean(post.bodyAr || t.overrides.ar[post.body]);
 
   const crumbs = [
     ...(post.category ? [{ label: t(post.category) }] : []),

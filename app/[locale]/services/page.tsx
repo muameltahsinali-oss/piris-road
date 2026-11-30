@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 export default async function ServicesPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const t = getTranslate(locale);
+  const t = await getTranslate(locale);
 
   return (
     <>

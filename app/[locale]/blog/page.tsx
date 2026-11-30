@@ -28,13 +28,13 @@ export default async function BlogPage({
   const { locale } = await params;
   const { q = '' } = await searchParams;
   setRequestLocale(locale);
-  const t = getTranslate(locale);
+  const t = await getTranslate(locale);
 
   const query = String(q).slice(0, 100);
   const needle = query.trim().toLowerCase();
   const list = needle
     ? posts.filter((p) => {
-        const l = localized(p, locale);
+        const l = localized(p, t);
         return [l.title, l.excerpt, p.title, p.excerpt].some((s) => s.toLowerCase().includes(needle));
       })
     : posts;

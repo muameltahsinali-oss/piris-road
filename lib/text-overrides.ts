@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { cache } from 'react';
+import { storage } from '@/lib/storage';
 
 /**
  * Text overrides edited from the admin dashboard (/admin/texts).
@@ -11,57 +13,42 @@ import path from 'node:path';
  * Sources themselves never change, so content files stay the fallback and an
  * override can always be reset.
  *
- * Stored as DATA_DIR/texts.json next to the dashboard's other data. Reads are
- * synchronous (translation happens during render) and cached until the file's
- * mtime changes.
+ * Stored as one document ("texts") in lib/storage.ts. Read once per render
+ * (React cache) — pages are prerendered and only re-render on revalidation,
+ * so this is a handful of reads per page every few minutes at most.
  */
 
 export type TextOverrides = { en: Record<string, string>; ar: Record<string, string> };
 
-const empty = (): TextOverrides => ({ en: {}, ar: {} });
-const file = () => path.join(path.resolve(process.env.DATA_DIR || '.data'), 'texts.json');
+const DOC = 'texts';
 
-let cache: { mtimeMs: number; data: TextOverrides } | null = null;
-
-export function getTextOverrides(): TextOverrides {
+async function load(): Promise<TextOverrides> {
   try {
-    const { mtimeMs } = fs.statSync(file());
-    if (cache && cache.mtimeMs === mtimeMs) return cache.data;
-    const raw = JSON.parse(fs.readFileSync(file(), 'utf8'));
-    const data: TextOverrides = { en: raw?.en ?? {}, ar: raw?.ar ?? {} };
-    cache = { mtimeMs, data };
-    return data;
+    const raw = await storage().getDoc<Partial<TextOverrides>>(DOC);
+    return { en: raw?.en ?? {}, ar: raw?.ar ?? {} };
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.error('[texts] could not read overrides', err);
-    return empty();
+    // Never take the public site down over the overrides: fall back to the defaults.
+    console.error('[texts] could not read overrides', err);
+    return { en: {}, ar: {} };
   }
 }
 
-let queue: Promise<unknown> = Promise.resolve();
+export const getTextOverrides = cache(load);
 
 /**
  * Set (or, with null, remove) the override for one source string in each
- * language. Serialised and written atomically like the submission store.
+ * language. Only the dashboard writes this document, one save at a time.
  */
-export function saveTextOverride(source: string, values: { en?: string | null; ar?: string | null }) {
-  const run = queue.then(async () => {
-    const data = structuredClone(getTextOverrides());
-    for (const lang of ['en', 'ar'] as const) {
-      const v = values[lang];
-      if (v === undefined) continue;
-      if (v === null) delete data[lang][source];
-      else data[lang][source] = v;
-    }
-    const target = file();
-    await fs.promises.mkdir(path.dirname(target), { recursive: true });
-    const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await fs.promises.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8');
-    await fs.promises.rename(tmp, target);
-    cache = null;
-    return data;
-  });
-  queue = run.catch(() => undefined);
-  return run;
+export async function saveTextOverride(source: string, values: { en?: string | null; ar?: string | null }) {
+  const data = await load();
+  for (const lang of ['en', 'ar'] as const) {
+    const v = values[lang];
+    if (v === undefined) continue;
+    if (v === null) delete data[lang][source];
+    else data[lang][source] = v;
+  }
+  await storage().putDoc(DOC, data);
+  return data;
 }
 
 /**

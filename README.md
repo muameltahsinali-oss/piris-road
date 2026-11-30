@@ -33,22 +33,22 @@ validate and accept submissions, logging them server-side instead.
 | `npm run start` | Serve the production build |
 | `npm run typecheck` | `tsc --noEmit` |
 
-## Deployment (Railway)
+## Deployment (Vercel + Cloudflare D1)
 
-Deployed on Railway: project **piris-road**, service **piris-road**,
-environment **production** — <https://piris-road-production.up.railway.app>.
-Railway builds with Railpack (`npm run build`, then `npm run start`; Node 22 from
-`engines`). `.railwayignore` keeps `recovery/` out of uploads.
+Hosted on Vercel, imported from the GitHub repo, so every push to `main`
+deploys. Framework preset Next.js, default build settings, Node 22 (from
+`engines`).
 
-```bash
-railway up --service piris-road --ci
-```
+The dashboard's data lives in a Cloudflare D1 database (free tier), reached
+over Cloudflare's REST API — Vercel functions have no persistent disk. Set in
+Vercel → Project → Settings → Environment Variables (see `.env.example`):
+`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_API_TOKEN`
+(D1 Edit permission), `ADMIN_PASSWORD`, `ADMIN_SECRET`, and for email
+`RESEND_API_KEY`, `QUOTE_FROM` and the `*_RECIPIENT` addresses. Tables are
+created on first use. Add `pirisroad.iq` under Settings → Domains.
 
-The service is not connected to GitHub, so pushes don't redeploy by
-themselves; either run the command above or connect the repo in the Railway
-dashboard (Service → Settings → Source). Set `RESEND_API_KEY`,
-`QUOTE_RECIPIENT` etc. under Service → Variables to enable form delivery, and
-add the custom domain (pirisroad.iq) under Settings → Networking when ready.
+`.railwayignore` is left from the earlier Railway deployment; the app itself
+has nothing host-specific beyond the environment variables above.
 
 ## Routes
 
@@ -238,16 +238,17 @@ and newsletter subscribers.
   12-month reports, global search, CSV export.
 - Texts & translation editor: every string the site renders, in English and
   Arabic, grouped by page/section, with search and "missing Arabic" filters.
-  Edits are stored in `DATA_DIR/texts.json` (`lib/text-overrides.ts`), applied
+  Edits are stored as the `texts` document (`lib/text-overrides.ts`), applied
   by `getTranslate()` and the blog post localiser, and published immediately
   (all pages are revalidated on save; `revalidate = 300` covers fresh deploys).
 - The editor's list of strings is `content/text-catalog.json`, captured from a
   real build. After adding or changing copy in the code, regenerate it with
   `npm run texts:catalog` (don't run it while `next dev` is running).
 
-- Every accepted form submission is saved by `lib/admin/store.ts` (JSON files
-  under `DATA_DIR`, default `.data/`) before the notification email is sent.
+- Every accepted form submission is saved by `lib/admin/store.ts` before the
+  notification email is sent. Storage is `lib/storage.ts`: Cloudflare D1 when
+  the `CLOUDFLARE_*` variables are set, otherwise JSON files under `DATA_DIR`
+  (default `.data/`, development only). Form and login rate limits use the
+  same store, so they hold across serverless instances.
 - Sign-in: set `ADMIN_PASSWORD` (and optionally `ADMIN_SECRET`). Without a
   password the dashboard stays locked.
-- **Railway:** attach a Volume and set `DATA_DIR` to its mount path (e.g.
-  `/data`), otherwise stored submissions are wiped on each deploy.

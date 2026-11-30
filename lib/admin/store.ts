@@ -1,23 +1,14 @@
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { QuoteData } from '@/lib/quote-schema';
+import { storage } from '@/lib/storage';
 
 /**
  * Submission store for the admin dashboard.
  *
  * Every accepted form submission (quote, contact, newsletter) is written here
  * before the email goes out, so nothing is lost when email delivery isn't
- * configured or fails. One JSON file per collection under DATA_DIR
- * (default `.data/` in the project root, git-ignored).
- *
- * On Railway the container filesystem is wiped on every deploy: mount a volume
- * and point DATA_DIR at it (e.g. DATA_DIR=/data), or the records reset.
- *
- * Writes are serialised through one promise chain and land via write-to-temp +
- * rename, so a crash mid-write never leaves a half-written file. This is meant
- * for a single Node instance and company-scale volumes (thousands of rows);
- * past that, move to a real database.
+ * configured or fails. Persistence is lib/storage.ts: Cloudflare D1 in
+ * production, local JSON files in development.
  */
 
 export const QUOTE_STATUSES = ['new', 'in_progress', 'quoted', 'won', 'lost'] as const;
@@ -77,43 +68,12 @@ export const COLLECTIONS: CollectionName[] = ['quotes', 'messages', 'subscribers
 
 export const isCollection = (v: string): v is CollectionName => (COLLECTIONS as string[]).includes(v);
 
-export const dataDir = () => path.resolve(process.env.DATA_DIR || '.data');
-const fileFor = (name: CollectionName) => path.join(dataDir(), `${name}.json`);
-
-export async function list<C extends CollectionName>(name: C): Promise<Collections[C][]> {
-  try {
-    const rows = JSON.parse(await fs.readFile(fileFor(name), 'utf8'));
-    return Array.isArray(rows) ? rows : [];
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw err;
-  }
+export function list<C extends CollectionName>(name: C): Promise<Collections[C][]> {
+  return storage().list<Collections[C]>(name);
 }
 
-export async function get<C extends CollectionName>(name: C, id: string) {
-  return (await list(name)).find((r) => r.id === id) ?? null;
-}
-
-async function save<C extends CollectionName>(name: C, rows: Collections[C][]) {
-  await fs.mkdir(dataDir(), { recursive: true });
-  const target = fileFor(name);
-  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(rows, null, 2), 'utf8');
-  await fs.rename(tmp, target);
-}
-
-let queue: Promise<unknown> = Promise.resolve();
-
-/** Read-modify-write one collection, serialised against every other write. */
-function mutate<C extends CollectionName, R>(name: C, fn: (rows: Collections[C][]) => R): Promise<R> {
-  const run = queue.then(async () => {
-    const rows = await list(name);
-    const result = fn(rows);
-    await save(name, rows);
-    return result;
-  });
-  queue = run.catch(() => undefined);
-  return run;
+export function get<C extends CollectionName>(name: C, id: string): Promise<Collections[C] | null> {
+  return storage().get<Collections[C]>(name, id);
 }
 
 const now = () => new Date().toISOString();
@@ -124,7 +84,7 @@ function log(row: Base, event: Omit<HistoryEvent, 'at'> | undefined, at: string)
   row.history = [...(row.history ?? []), { ...event, at }].slice(-MAX_HISTORY);
 }
 
-export function addQuote(data: QuoteData) {
+export async function addQuote(data: QuoteData) {
   const { privacy_policy: _accepted, ...fields } = data;
   const t = now();
   const record: QuoteRecord = {
@@ -137,13 +97,11 @@ export function addQuote(data: QuoteData) {
     deal: { priority: 'normal' },
     history: [{ at: t, type: 'created', text: 'ورد الطلب من الموقع' }],
   };
-  return mutate('quotes', (rows) => {
-    rows.unshift(record);
-    return record;
-  });
+  await storage().put('quotes', record);
+  return record;
 }
 
-export function addMessage(data: MessageRecord['data']) {
+export async function addMessage(data: MessageRecord['data']) {
   const t = now();
   const record: MessageRecord = {
     id: randomUUID(),
@@ -154,37 +112,34 @@ export function addMessage(data: MessageRecord['data']) {
     data,
     history: [{ at: t, type: 'created', text: 'وردت الرسالة من الموقع' }],
   };
-  return mutate('messages', (rows) => {
-    rows.unshift(record);
-    return record;
-  });
+  await storage().put('messages', record);
+  return record;
 }
 
 /** Adds a subscriber, or reactivates an existing one with the same address. */
-export function addSubscriber(email: string, source: SubscriberRecord['source']) {
+export async function addSubscriber(email: string, source: SubscriberRecord['source']) {
   const t = now();
   const normalized = email.trim().toLowerCase();
-  return mutate('subscribers', (rows) => {
-    const existing = rows.find((r) => r.email === normalized);
-    if (existing) {
-      if (existing.status !== 'active') log(existing, { type: 'status', text: 'أعاد الاشتراك' }, t);
-      existing.status = 'active';
-      existing.updatedAt = t;
-      return existing;
-    }
-    const record: SubscriberRecord = {
-      id: randomUUID(),
-      createdAt: t,
-      updatedAt: t,
-      notes: '',
-      status: 'active',
-      email: normalized,
-      source,
-      history: [{ at: t, type: 'created', text: 'اشترك في النشرة' }],
-    };
-    rows.unshift(record);
-    return record;
-  });
+  const existing = (await list('subscribers')).find((r) => r.email === normalized);
+  if (existing) {
+    if (existing.status !== 'active') log(existing, { type: 'status', text: 'أعاد الاشتراك' }, t);
+    existing.status = 'active';
+    existing.updatedAt = t;
+    await storage().put('subscribers', existing);
+    return existing;
+  }
+  const record: SubscriberRecord = {
+    id: randomUUID(),
+    createdAt: t,
+    updatedAt: t,
+    notes: '',
+    status: 'active',
+    email: normalized,
+    source,
+    history: [{ at: t, type: 'created', text: 'اشترك في النشرة' }],
+  };
+  await storage().put('subscribers', record);
+  return record;
 }
 
 type Patch<C extends CollectionName> = Partial<Pick<Collections[C], 'status' | 'notes' | 'delivered'>> &
@@ -195,19 +150,18 @@ export function update<C extends CollectionName>(name: C, id: string, patch: Pat
 }
 
 /** Applies one patch (and one timeline entry) to several records at once. */
-export function updateMany<C extends CollectionName>(name: C, ids: string[], patch: Patch<C>, event?: Omit<HistoryEvent, 'at'>) {
-  const wanted = new Set(ids);
+export async function updateMany<C extends CollectionName>(name: C, ids: string[], patch: Patch<C>, event?: Omit<HistoryEvent, 'at'>) {
   const t = now();
-  return mutate(name, (rows) => {
-    const changed: Collections[C][] = [];
-    for (const row of rows) {
-      if (!wanted.has(row.id)) continue;
-      Object.assign(row, patch, { updatedAt: t });
-      log(row, event, t);
-      changed.push(row);
-    }
-    return changed;
-  });
+  const changed: Collections[C][] = [];
+  for (const id of new Set(ids)) {
+    const row = await get(name, id);
+    if (!row) continue;
+    Object.assign(row, patch, { updatedAt: t });
+    log(row, event, t);
+    await storage().put(name, row);
+    changed.push(row);
+  }
+  return changed;
 }
 
 export function remove(name: CollectionName, id: string) {
@@ -215,13 +169,7 @@ export function remove(name: CollectionName, id: string) {
 }
 
 export function removeMany(name: CollectionName, ids: string[]) {
-  const wanted = new Set(ids);
-  return mutate(name, (rows) => {
-    const before = rows.length;
-    const kept = rows.filter((r) => !wanted.has(r.id));
-    rows.splice(0, rows.length, ...kept);
-    return before - kept.length;
-  });
+  return storage().remove(name, ids);
 }
 
 /**

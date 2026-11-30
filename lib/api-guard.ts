@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { z } from 'zod';
 import { siteConfig } from '@/content/site';
+import { storage } from '@/lib/storage';
 
 /**
  * Shared protection for the public form endpoints (/api/quote, /api/contact,
@@ -22,33 +23,27 @@ import { siteConfig } from '@/content/site';
 const MAX_BODY_BYTES = 16 * 1024;
 export const HONEYPOT_FIELD = 'website';
 
-type Bucket = { count: number; reset: number };
-const buckets = new Map<string, Bucket>();
-
 /**
- * In-memory, so it is per server instance and resets on restart — enough to
- * stop a single client hammering a form on one Node server. Behind several
- * instances or serverless, swap in a shared store (e.g. Upstash Redis).
- *
- * The IP comes from the leftmost x-forwarded-for entry, which is only
- * trustworthy behind a proxy that controls it. On Railway (where the site is
- * deployed) the edge proxy does, including through its CDN — verified live:
- * client-supplied values don't change the bucket. Re-check if the host changes.
+ * Fixed-window rate limit. Returns seconds until the window resets when the
+ * limit is exceeded, else 0. Counters live in lib/storage.ts — shared across
+ * serverless instances on D1, in memory with the file driver. If the store is
+ * unreachable the request is let through rather than blocking real visitors.
  */
-export function rateLimited(key: string, limit: number, windowMs: number): number {
-  const now = Date.now();
-  if (buckets.size > 5000) {
-    for (const [k, b] of buckets) if (b.reset <= now) buckets.delete(k);
-  }
-  const bucket = buckets.get(key);
-  if (!bucket || bucket.reset <= now) {
-    buckets.set(key, { count: 1, reset: now + windowMs });
+export async function rateLimited(key: string, limit: number, windowMs: number): Promise<number> {
+  try {
+    const { count, reset } = await storage().hit(key, windowMs);
+    return count > limit ? Math.max(1, Math.ceil((reset - Date.now()) / 1000)) : 0;
+  } catch (err) {
+    console.error('[rate-limit] store unavailable; allowing request', err);
     return 0;
   }
-  bucket.count++;
-  return bucket.count > limit ? Math.ceil((bucket.reset - now) / 1000) : 0;
 }
 
+/**
+ * The leftmost x-forwarded-for entry. Only trustworthy behind a proxy that
+ * sets it — Vercel's edge does (and also sends x-real-ip). Re-check if the
+ * host changes.
+ */
 export function clientIp(request: Request): string {
   const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
   return forwarded || request.headers.get('x-real-ip') || 'unknown';
@@ -88,7 +83,7 @@ export async function guardSubmission<S extends z.ZodType>(
 ): Promise<Guarded<z.output<S>>> {
   if (!originAllowed(request)) return { response: fail(403, 'Forbidden') };
 
-  const retryAfter = rateLimited(`${name}:${clientIp(request)}`, limit, windowMs);
+  const retryAfter = await rateLimited(`${name}:${clientIp(request)}`, limit, windowMs);
   if (retryAfter) {
     return { response: fail(429, 'Too many requests', { 'Retry-After': String(retryAfter) }) };
   }
